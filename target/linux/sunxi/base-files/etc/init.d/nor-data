@@ -1,0 +1,29 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+START=95
+STOP=10
+
+start() {
+	[ "$(cat /tmp/sysinfo/board_name)" = "licheepi,licheepi-zero-dock-nor" ] || return 0
+	local label target dev
+	for label in boot userdata; do
+		case "$label" in
+			boot) target=/boot ;;
+			userdata) target=/mnt/userdata ;;
+		esac
+		dev="$(awk -v name="\"$label\"" '$4 == name { sub(/:$/, "", $1); print $1 }' /proc/mtd)"
+		[ -n "$dev" ] || continue
+		mkdir -p "$target"
+		# BOOT is changed through U-Boot USB; avoid accidental Linux writes.
+		case "$label" in
+			boot) mount -t vfat -o ro,noatime "/dev/mtdblock${dev#mtd}" "$target" ;;
+			userdata) mount -t vfat -o rw,noatime,sync "/dev/mtdblock${dev#mtd}" "$target" ;;
+		esac
+	done
+}
+
+stop() {
+	[ "$(cat /tmp/sysinfo/board_name)" = "licheepi,licheepi-zero-dock-nor" ] || return 0
+	umount /mnt/userdata
+	umount /boot
+}

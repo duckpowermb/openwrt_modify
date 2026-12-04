@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "sun8i-v3s-licheepi-zero-dock.dts"
+
+/ {
+	model = "Lichee Pi Zero with Dock (32 MiB NOR)";
+	compatible = "licheepi,licheepi-zero-dock-nor", "licheepi,licheepi-zero-dock",
+		     "allwinner,sun8i-v3s";
+	aliases { spi0 = &spi0; };
+};
+
+&usb_otg { dr_mode = "peripheral"; };
+
+&spi0 {
+	status = "okay";
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		broken-flash-reset;
+	};
+};

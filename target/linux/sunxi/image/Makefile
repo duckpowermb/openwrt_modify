@@ -11,6 +11,13 @@ FAT32_BLOCKS=$(shell echo $$(($(CONFIG_SUNXI_SD_BOOT_PARTSIZE)*1024*1024/$(FAT32
 
 DEVICE_VARS := SUNXI_DTS SUNXI_DTS_DIR
 
+define Build/lichee-nor
+	$(STAGING_DIR_HOST)/bin/python3 ./gen_lichee_nor.py $@ \
+		$(STAGING_DIR_IMAGE)/$(DEVICE_NAME)-u-boot-with-spl.bin \
+		$(IMAGE_KERNEL) $(IMAGE_ROOTFS) \
+		$(STAGING_DIR_HOST)/bin/mkfs.fat $(STAGING_DIR_HOST)/bin/mcopy
+endef
+
 define Build/sunxi-sdcard
 	rm -f $@.boot
 	mkfs.fat $@.boot -C $(FAT32_BLOCKS)

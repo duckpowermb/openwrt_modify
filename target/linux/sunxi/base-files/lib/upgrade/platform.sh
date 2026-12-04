@@ -1,5 +1,9 @@
 platform_check_image() {
 	local diskdev partdev diff
+	if [ "$(board_name)" = "licheepi,licheepi-zero-dock-nor" ]; then
+		echo "NOR sysupgrade is not implemented. Use the NOR factory image via a programmer/FEL."
+		return 1
+	fi
 
 	export_bootdevice && export_partdevice diskdev 0 || {
 		echo "Unable to determine upgrade device"
@@ -37,6 +41,7 @@ platform_copy_config() {
 
 platform_do_upgrade() {
 	local diskdev partdev diff
+	[ "$(board_name)" != "licheepi,licheepi-zero-dock-nor" ] || return 1
 
 	export_bootdevice && export_partdevice diskdev 0 || {
 		echo "Unable to determine upgrade device"

@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "sun8i-v3s-licheepi-zero-dock.dts"
+
+/ {
+	model = "Lichee Pi Zero with Dock (32 MiB NOR)";
+	compatible = "licheepi,licheepi-zero-dock-nor", "licheepi,licheepi-zero-dock",
+		     "allwinner,sun8i-v3s";
+};
+
+&usb_otg { dr_mode = "peripheral"; };
+
+&spi0 {
+	status = "okay";
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		/* Restore three-byte addressing on orderly Linux reboot. */
+		broken-flash-reset;
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			partition@0 {
+				label = "bootloader";
+				reg = <0x0 0x100000>;
+				read-only;
+			};
+			partition@100000 {
+				label = "reserved";
+				reg = <0x100000 0x20000>;
+				read-only;
+			};
+			partition@120000 {
+				label = "boot";
+				reg = <0x120000 0x600000>;
+			};
+			partition@720000 {
+				label = "rootfs";
+				reg = <0x720000 0x800000>;
+			};
+			partition@f20000 {
+				label = "userdata";
+				reg = <0xf20000 0x10e0000>;
+			};
+		};
+	};
+};

@@ -35,3 +35,8 @@ git-src
 .cproject
 .ccache
 .vscode*
+
+# Local Python bytecode and debugging environment
+__pycache__/
+*.py[cod]
+.env.local

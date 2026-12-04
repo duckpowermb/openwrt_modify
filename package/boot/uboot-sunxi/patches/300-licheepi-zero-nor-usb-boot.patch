@@ -1,0 +1,170 @@
+--- a/cmd/Kconfig
++++ b/cmd/Kconfig
+@@ -1694,6 +1694,12 @@
+ 	  read/write info, image to/from devices. This enable rockusb command
+ 	  support to communication with rockusb device. for more detail about
+ 	  this command, please read doc/README.rockusb.
++
++config CMD_NORBOOT
++	bool "LicheePi Zero 32 MiB NOR USB and boot command"
++	depends on MACH_SUN8I_V3S && CMD_USB_MASS_STORAGE && DM_SPI_FLASH && BLKMAP && CMD_FAT && !DM_USB_GADGET
++	help
++	  Expose only BOOT and USERDATA on MX25L25635E, then boot the FIT.
+ 
+ config CMD_USB_MASS_STORAGE
+ 	bool "UMS usb mass storage"
+--- a/cmd/Makefile
++++ b/cmd/Makefile
+@@ -206,6 +206,7 @@
+ obj-$(CONFIG_CMD_FS_UUID) += fs_uuid.o
+ 
+ obj-$(CONFIG_CMD_USB_MASS_STORAGE) += usb_mass_storage.o
++obj-$(CONFIG_CMD_NORBOOT) += norboot.o
+ obj-$(CONFIG_CMD_USB_SDP) += usb_gadget_sdp.o
+ obj-$(CONFIG_CMD_THOR_DOWNLOAD) += thordown.o
+ obj-$(CONFIG_CMD_VBE) += vbe.o
+--- a/include/usb_mass_storage.h
++++ b/include/usb_mass_storage.h
+@@ -25,6 +25,8 @@
+ };
+ 
+ int fsg_init(struct ums *ums_devs, int count, struct udevice *udc);
++/* Opt-in boot policy; zero restores ordinary ums behaviour. */
++void fsg_set_boot_mode(unsigned long timeout_ms);
+ void fsg_cleanup(void);
+ int fsg_main_thread(void *);
+ int fsg_add(struct usb_configuration *c);
+--- a/drivers/usb/gadget/f_mass_storage.c
++++ b/drivers/usb/gadget/f_mass_storage.c
+@@ -240,6 +240,8 @@
+ /* #define DUMP_MSGS */
+ 
+ #include <config.h>
++#include <time.h>
++#include <ums_boot_policy.h>
+ #include <div64.h>
+ #include <hexdump.h>
+ #include <log.h>
+@@ -433,6 +435,40 @@
+ static struct ums *ums;
+ static int ums_count;
+ static struct fsg_common *the_fsg_common;
++
++static struct ums_boot_policy boot_policy;
++#define boot_timeout boot_policy.timeout
++
++void fsg_set_boot_mode(unsigned long timeout_ms)
++{
++	memset(&boot_policy, 0, sizeof(boot_policy));
++	boot_policy.timeout = timeout_ms;
++	boot_policy.started = get_timer(0);
++}
++
++static int fsg_boot_poll(void)
++{
++	if (ums_boot_timed_out(&boot_policy, get_timer(0)))
++		return -ETIMEDOUT;
++	return 0;
++}
++
++static bool fsg_boot_eject_ready(struct fsg_common *common)
++{
++	int i;
++
++	if (!common->eject)
++		return false;
++	if (!boot_timeout)
++		return true;
++	/* Finish the last SCSI status response before disconnecting USB. */
++	if (common->state != FSG_STATE_IDLE)
++		return false;
++	for (i = 0; i < FSG_NUM_BUFFERS; i++)
++		if (common->buffhds[i].inreq_busy)
++			return false;
++	return true;
++}
+ static struct udevice *udcdev;
+ 
+ static int fsg_set_halt(struct fsg_dev *fsg, struct usb_ep *ep)
+@@ -657,6 +693,9 @@
+ 
+ 	/* Wait until a signal arrives or we are woken up */
+ 	for (;;) {
++		rc = fsg_boot_poll();
++		if (rc)
++			return rc;
+ 		if (common->thread_wakeup_needed)
+ 			break;
+ 
+@@ -668,7 +707,7 @@
+ 
+ 		if (k == 10) {
+ 			/* Handle START-STOP UNIT */
+-			if (common->eject)
++			if (fsg_boot_eject_ready(common))
+ 				return -EPIPE;
+ 
+ 			/* Handle CTRL+C */
+@@ -1284,7 +1323,7 @@
+ 		memset(buf+2, 0, 10);	/* None of the fields are changeable */
+ 
+ 		if (!changeable_values) {
+-			buf[2] = 0x04;	/* Write cache enable, */
++			buf[2] = boot_timeout ? 0 : 0x04; /* NOR writes are synchronous */
+ 					/* Read cache not disabled */
+ 					/* No cache retention priorities */
+ 			put_unaligned_be16(0xffff, &buf[4]);
+@@ -1325,7 +1364,20 @@
+ 		return -EINVAL;
+ 	}
+ 
+-	common->eject = 1;
++	if (boot_timeout) {
++		/* Start=0 alone is a stop, not an eject. Wait for every LUN. */
++		if ((common->cmnd[4] & 3) == 2) {
++			if (curlun->prevent_medium_removal) {
++				curlun->sense_data = SS_MEDIUM_REMOVAL_PREVENTED;
++				return -EINVAL;
++			}
++			if (ums_boot_eject(&boot_policy, common->lun,
++					   common->nluns, common->cmnd[4]))
++				common->eject = 1;
++		}
++	} else {
++		common->eject = 1;
++	}
+ 
+ 	return 0;
+ }
+@@ -1757,6 +1809,11 @@
+ 		return -EINVAL;
+ 	}
+ #endif
++	if (boot_timeout && curlun && needs_medium &&
++	    (boot_policy.ejected & (1U << common->lun))) {
++		curlun->sense_data = SS_MEDIUM_NOT_PRESENT;
++		return -EINVAL;
++	}
+ 	/* Check that only command bytes listed in the mask are non-zero */
+ 	common->cmnd[1] &= 0x1f;			/* Mask away the LUN */
+ 	for (i = 1; i < cmnd_size; ++i) {
+@@ -2260,6 +2317,8 @@
+ 	}
+ 
+ 	common->running = 1;
++	if (boot_timeout)
++		boot_policy.configured = true;
+ 
+ 	return rc;
+ }
+--- a/drivers/usb/gadget/g_dnl.c
++++ b/drivers/usb/gadget/g_dnl.c
+@@ -147,6 +147,8 @@
+ 
+ 	config->label = name;
+ 	config->bmAttributes = USB_CONFIG_ATT_ONE | USB_CONFIG_ATT_SELFPOWER;
++	if (IS_ENABLED(CONFIG_CMD_NORBOOT))
++		config->bmAttributes = USB_CONFIG_ATT_ONE;
+ 	config->bConfigurationValue = CONFIGURATION_NUMBER;
+ 	config->iConfiguration = STRING_USBDOWN;
+ 	config->bind = g_dnl_do_config;

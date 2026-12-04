@@ -1,0 +1,10 @@
+{
+  "target": "licheepi-zero-v3s-mx25l25635e",
+  "key": {"port": "COM29", "bridge_port": "COM30"},
+  "signals": {
+    "fel_miso": {"gpio": 37, "active_low": true, "pulse_ms": 4000},
+    "reset": {"gpio": 38, "active_low": true, "pulse_ms": 500}
+  },
+  "uart": {"tx": 39, "rx": 40, "baud": 115200},
+  "note": "User-confirmed wiring: S2 37 -> V3s SPI MISO, 38 -> RST, 39 -> UART0 RX, 40 -> UART0 TX. Signals release to high impedance. Target has its own USB power."
+}

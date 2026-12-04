@@ -1,0 +1,13 @@
+#!/bin/sh
+[ "$(cat /tmp/sysinfo/board_name)" = "licheepi,licheepi-zero-dock-nor" ] || exit 0
+# This is a local management link; do not replace the PC's Internet route/DNS.
+uci -q batch <<'EOT'
+set dhcp.lan.ignore='0'
+set dhcp.lan.start='100'
+set dhcp.lan.limit='100'
+set dhcp.lan.leasetime='12h'
+add_list dhcp.lan.dhcp_option='3'
+add_list dhcp.lan.dhcp_option='6'
+commit dhcp
+EOT
+exit 0

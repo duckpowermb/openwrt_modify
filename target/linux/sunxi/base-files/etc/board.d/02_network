@@ -10,6 +10,9 @@ sunxi_setup_interfaces()
 	local board="$1"
 
 	case "$board" in
+	licheepi,licheepi-zero-dock-nor)
+		ucidef_set_interface lan device "usb0 usb1" protocol static ipaddr "192.168.7.1" netmask "255.255.255.0"
+		;;
 	friendlyarm,nanopi-r1|\
 	friendlyarm,nanopi-r1s-h5)
 		ucidef_set_interfaces_lan_wan "eth1" "eth0"

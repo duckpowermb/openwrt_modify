@@ -1,0 +1,68 @@
+#!/bin/sh /etc/rc.common
+# USB is the board's only supply: change function without disconnecting it.
+START=19
+STOP=89
+
+start() {
+	[ "$(cat /tmp/sysinfo/board_name)" = "licheepi,licheepi-zero-dock-nor" ] || return 0
+	local root=/sys/kernel/config/usb_gadget/lichee-net udc serial suffix
+	[ -e "$root/UDC" ] && [ -n "$(cat "$root/UDC")" ] && return 0
+	modprobe libcomposite || return 1
+	grep -qs ' /sys/kernel/config configfs ' /proc/mounts ||
+		mount -t configfs configfs /sys/kernel/config || return 1
+	udc=$(ls /sys/class/udc | head -n 1)
+	[ -n "$udc" ] || { logger -t usb-network 'No USB device controller'; return 1; }
+	# Rebind an existing configuration after stop, without rewriting busy functions.
+	if [ -L "$root/os_desc/c.1" ]; then
+		echo "$udc" > "$root/UDC"
+		return $?
+	fi
+	serial=$(sed -n 's/^Serial[[:space:]]*: *//p' /proc/cpuinfo)
+	serial=${serial:-licheepi-zero-nor}
+	suffix=$(printf '%s' "$serial" | sha256sum | cut -c1-8 | sed 's/../:&/g')
+	mkdir -p "$root" || return 1
+	(
+		set -e
+		cd "$root"
+		echo 0x1d6b > idVendor
+		echo 0x0104 > idProduct
+		echo 0x0200 > bcdUSB
+		echo 0x0100 > bcdDevice
+		echo 0xef > bDeviceClass
+		echo 0x02 > bDeviceSubClass
+		echo 0x01 > bDeviceProtocol
+		mkdir -p strings/0x409
+		printf '%s' "$serial" > strings/0x409/serialnumber
+		echo LicheePi > strings/0x409/manufacturer
+		echo 'LicheePi OpenWrt USB Network' > strings/0x409/product
+		mkdir -p functions/rndis.usb0 functions/ecm.usb1
+		echo "02:00$suffix" > functions/rndis.usb0/dev_addr
+		echo "02:01$suffix" > functions/rndis.usb0/host_addr
+		echo "02:02$suffix" > functions/ecm.usb1/dev_addr
+		echo "02:03$suffix" > functions/ecm.usb1/host_addr
+		mkdir -p configs/c.1/strings/0x409 configs/c.2/strings/0x409
+		echo RNDIS > configs/c.1/strings/0x409/configuration
+		echo ECM > configs/c.2/strings/0x409/configuration
+		echo 0x80 > configs/c.1/bmAttributes
+		echo 0x80 > configs/c.2/bmAttributes
+		echo 500 > configs/c.1/MaxPower
+		echo 500 > configs/c.2/MaxPower
+		[ -L configs/c.1/rndis.usb0 ] || ln -s functions/rndis.usb0 configs/c.1/
+		[ -L configs/c.2/ecm.usb1 ] || ln -s functions/ecm.usb1 configs/c.2/
+		echo 1 > os_desc/use
+		echo 0xcd > os_desc/b_vendor_code
+		echo MSFT100 > os_desc/qw_sign
+		echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
+		echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id
+		[ -L os_desc/c.1 ] || ln -s configs/c.1 os_desc/
+		echo "$udc" > UDC
+	)
+	local ret=$?
+	[ "$ret" -eq 0 ] || { logger -t usb-network 'Failed to configure USB network'; return 1; }
+}
+
+stop() {
+	local root=/sys/kernel/config/usb_gadget/lichee-net
+	[ -e "$root/UDC" ] && echo '' > "$root/UDC"
+	return 0
+}

@@ -135,6 +135,21 @@ define Device/licheepi_licheepi-zero-dock
 endef
 TARGET_DEVICES += licheepi_licheepi-zero-dock
 
+define Device/licheepi_licheepi-zero-dock-nor
+  KERNEL := kernel-bin | gzip | fit gzip $$(KDIR)/image-sun8i-v3s-licheepi-zero-dock-nor.dtb
+  DEVICE_DTS := sun8i-v3s-licheepi-zero-dock-nor
+  DEVICE_DTS_DIR := $$(DTS_DIR)/allwinner
+  DEVICE_VENDOR := LicheePi
+  DEVICE_MODEL := Zero with Dock (V3s, MX25L25635E NOR)
+  DEVICE_PACKAGES := kmod-rtc-sunxi kmod-usb-gadget-configfs-net luci-light
+  SOC := sun8i-v3s
+  SUNXI_DTS := allwinner/sun8i-v3s-licheepi-zero-dock-nor
+  FILESYSTEMS := squashfs
+  IMAGES := nor-flash.bin.gz
+  IMAGE/nor-flash.bin.gz := lichee-nor | gzip
+endef
+TARGET_DEVICES += licheepi_licheepi-zero-dock-nor
+
 define Device/linksprite_pcduino3
   $(call Device/FitImageGzip)
   DEVICE_VENDOR := LinkSprite

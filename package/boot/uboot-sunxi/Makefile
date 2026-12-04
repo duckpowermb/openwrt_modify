@@ -159,6 +159,12 @@ define U-Boot/LicheePi_Zero
   BUILD_DEVICES:=licheepi_licheepi-zero-dock
 endef
 
+define U-Boot/LicheePi_Zero_NOR
+  BUILD_SUBTARGET:=cortexa7
+  NAME:=Lichee Pi Zero V3s (32 MiB NOR)
+  BUILD_DEVICES:=licheepi_licheepi-zero-dock-nor
+endef
+
 define U-Boot/Linksprite_pcDuino3
   BUILD_SUBTARGET:=cortexa7
   NAME:=Linksprite pcDuino3
@@ -426,6 +432,7 @@ UBOOT_TARGETS := \
 	OLIMEX_A13_SOM \
 	licheepi_nano \
 	LicheePi_Zero \
+	LicheePi_Zero_NOR \
 	Linksprite_pcDuino \
 	Linksprite_pcDuino3 \
 	Linksprite_pcDuino3_Nano \

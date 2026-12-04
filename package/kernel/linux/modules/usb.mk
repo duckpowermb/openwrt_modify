@@ -1984,3 +1984,15 @@ endef
 
 $(eval $(call KernelPackage,chaoskey))
 
+
+# Configfs supplies Windows OS descriptors and separate RNDIS/ECM configs.
+define KernelPackage/usb-gadget-configfs-net
+  TITLE:=Configfs RNDIS and ECM Ethernet gadget
+  KCONFIG:= \
+	CONFIG_USB_CONFIGFS \
+	CONFIG_USB_CONFIGFS_RNDIS=y \
+	CONFIG_USB_CONFIGFS_ECM=y
+  $(call AddDepends/usbgadget,+kmod-usb-gadget-eth)
+endef
+
+$(eval $(call KernelPackage,usb-gadget-configfs-net))

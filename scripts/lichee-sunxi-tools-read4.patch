@@ -1,0 +1,88 @@
+--- a/fel-spiflash.c
++++ b/fel-spiflash.c
+@@ -377,6 +377,13 @@
+ 			  uint32_t offset, void *buf, size_t len,
+ 			  progress_cb_t progress)
+ {
++	/* Local read-only MX25L25635E helper. No dedicated 4-byte opcodes. */
++	uint8_t identify[] = { 0, 4, 0x9f, 0, 0, 0, 0, 0 };
++	uint8_t mode[] = { 0, 1, 0xb7, 0, 0 };
++	if (offset > 0x2000000U || len > 0x2000000U - offset) {
++		fprintf(stderr, "MX25L25635E read exceeds 32 MiB\n");
++		exit(1);
++	}
+ 	soc_info_t *soc_info = dev->soc_info;
+ 	void *backup = backup_sram(dev);
+ 	uint8_t *buf8 = (uint8_t *)buf;
+@@ -391,27 +398,39 @@
+ 		return;
+ 
+ 	prepare_spi_batch_data_transfer(dev, soc_info->spl_addr);
++	aw_fel_write(dev, identify, soc_info->spl_addr, sizeof(identify));
++	aw_fel_remotefunc_execute(dev, NULL);
++	aw_fel_read(dev, soc_info->spl_addr, identify, sizeof(identify));
++	if (identify[3] != 0xc2 || identify[4] != 0x20 || identify[5] != 0x19) {
++		fprintf(stderr, "read4 requires JEDEC C2 20 19, got %02x %02x %02x\n",
++			identify[3], identify[4], identify[5]);
++		restore_sram(dev, backup);
++		exit(1);
++	}
++	aw_fel_write(dev, mode, soc_info->spl_addr, sizeof(mode));
++	aw_fel_remotefunc_execute(dev, NULL);
+ 
+ 	progress_start(progress, len);
+ 	while (len > 0) {
+ 		size_t chunk_size = len;
+-		if (chunk_size > max_chunk_size - 8)
+-			chunk_size = max_chunk_size - 8;
++		if (chunk_size > max_chunk_size - 9)
++			chunk_size = max_chunk_size - 9;
+ 
+ 		memset(cmdbuf, 0, max_chunk_size);
+-		cmdbuf[0] = (chunk_size + 4) >> 8;
+-		cmdbuf[1] = (chunk_size + 4);
++		cmdbuf[0] = (chunk_size + 5) >> 8;
++		cmdbuf[1] = (chunk_size + 5);
+ 		cmdbuf[2] = 3;
+-		cmdbuf[3] = offset >> 16;
+-		cmdbuf[4] = offset >> 8;
+-		cmdbuf[5] = offset;
+-
+-		if (chunk_size == max_chunk_size - 8)
+-			aw_fel_write(dev, cmdbuf, soc_info->spl_addr, 6);
++		cmdbuf[3] = offset >> 24;
++		cmdbuf[4] = offset >> 16;
++		cmdbuf[5] = offset >> 8;
++		cmdbuf[6] = offset;
++
++		if (chunk_size == max_chunk_size - 9)
++			aw_fel_write(dev, cmdbuf, soc_info->spl_addr, 7);
+ 		else
+-			aw_fel_write(dev, cmdbuf, soc_info->spl_addr, chunk_size + 8);
++			aw_fel_write(dev, cmdbuf, soc_info->spl_addr, chunk_size + 9);
+ 		aw_fel_remotefunc_execute(dev, NULL);
+-		aw_fel_read(dev, soc_info->spl_addr + 6, buf8, chunk_size);
++		aw_fel_read(dev, soc_info->spl_addr + 7, buf8, chunk_size);
+ 
+ 		len -= chunk_size;
+ 		offset += chunk_size;
+@@ -419,6 +438,9 @@
+ 		progress_update(chunk_size);
+ 	}
+ 
++	mode[2] = 0xe9;
++	aw_fel_write(dev, mode, soc_info->spl_addr, sizeof(mode));
++	aw_fel_remotefunc_execute(dev, NULL);
+ 	free(cmdbuf);
+ 	restore_sram(dev, backup);
+ }
+--- a/fel.c
++++ b/fel.c
+@@ -1550,6 +1550,7 @@
+ 			free(buf);
+ 			skip=4;
+ 		} else if (strcmp(argv[1], "spiflash-write") == 0 && argc > 3) {
++			pr_fatal("SPI writes disabled in local MX25L25635E read4 helper; use U-Boot sf update.\n");
+ 			size_t size;
+ 			void *buf = load_file(argv[3], &size);
+ 			aw_fel_spiflash_write(handle, strtoul(argv[2], NULL, 0), buf, size,
